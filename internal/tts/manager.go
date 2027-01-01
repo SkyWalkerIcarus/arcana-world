@@ -20,12 +20,17 @@ type stopResult struct {
 	err  error
 }
 
+type queueItem struct {
+	text  string
+	voice string
+}
+
 type Manager struct {
 	mu          sync.Mutex
 	ctx         context.Context
 	voice       *Voice
 	volume      uint32
-	queue       []string
+	queue       []queueItem
 	head, count int
 	state       Snapshot
 	cancel      context.CancelFunc
@@ -48,7 +53,7 @@ func New(ctx context.Context, options Options) (*Manager, error) {
 	}
 	m := &Manager{
 		ctx: ctx, voice: options.Voice, volume: options.Voice.volume,
-		queue: make([]string, capacity), state: Snapshot{Phase: PhaseIdle},
+		queue: make([]queueItem, capacity), state: Snapshot{Phase: PhaseIdle},
 		wake: make(chan struct{}, 1), done: make(chan struct{}),
 	}
 	// AfterFunc 避免额外创建生命周期协程，且绝不在持锁时等待。
@@ -86,6 +91,10 @@ func (m *Manager) notify() {
 	}
 }
 func (m *Manager) Enqueue(text string) error {
+	return m.EnqueueWithVoice(text, "")
+}
+
+func (m *Manager) EnqueueWithVoice(text, voice string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.ctx.Err() != nil {
@@ -109,7 +118,7 @@ func (m *Manager) Enqueue(text string) error {
 		}
 		return ErrQueueFull
 	}
-	m.queue[(m.head+m.count)%len(m.queue)] = text
+	m.queue[(m.head+m.count)%len(m.queue)] = queueItem{text: text, voice: voice}
 	m.count++
 	m.notify()
 	return nil
@@ -201,18 +210,19 @@ func (m *Manager) run() {
 			<-m.wake
 			continue
 		}
-		text, volume := m.queue[m.head], m.volume
-		m.queue[m.head] = ""
+		item, volume := m.queue[m.head], m.volume
+		m.queue[m.head] = queueItem{}
 		m.head = (m.head + 1) % len(m.queue)
 		m.count--
 		ctx, cancel := context.WithCancel(m.ctx)
 		m.cancel = cancel
 		m.state.Phase = PhaseSynthesizing
 		m.mu.Unlock()
+		text := item.text
 		chars := utf8.RuneCountInString(text)
 		started := time.Now()
 		stage := "synthesize"
-		_, err := m.voice.run(ctx, text, volume, false, func() {
+		_, err := m.voice.run(ctx, item.text, item.voice, volume, false, func() {
 			stage = "play"
 			m.mu.Lock()
 			if m.state.Phase == PhaseSynthesizing {

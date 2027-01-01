@@ -25,6 +25,10 @@ type cloudSynthesizer interface {
 	Synthesize(context.Context, string) ([]byte, error)
 	Close() error
 }
+
+type voiceOverridingSynthesizer interface {
+	SynthesizeWithVoice(context.Context, string, string) ([]byte, error)
+}
 type Options struct {
 	QueueCapacity int
 	Voice         *Voice

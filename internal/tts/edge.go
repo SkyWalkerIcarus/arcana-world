@@ -43,12 +43,22 @@ func newEdge(voice, proxy string) (cloudSynthesizer, error) {
 }
 
 func (e *edge) Synthesize(ctx context.Context, text string) ([]byte, error) {
+	return e.SynthesizeWithVoice(ctx, text, e.voice)
+}
+
+func (e *edge) SynthesizeWithVoice(ctx context.Context, text, voice string) ([]byte, error) {
+	if voice == "" {
+		voice = e.voice
+	}
+	if !validVoice(voice) {
+		return nil, errors.New(i18n.T(i18n.OutputVoiceUnsupported))
+	}
 	text, err := validateText(text)
 	if err != nil {
 		return nil, err
 	}
 	return e.synthesize(ctx, func(ctx context.Context) ([]byte, error) {
-		audio, err := edgetts.Synthesize(ctx, e.dialer, e.voice, text, MaxAudioBytes)
+		audio, err := edgetts.Synthesize(ctx, e.dialer, voice, text, MaxAudioBytes)
 		if err == nil {
 			return audio, nil
 		}

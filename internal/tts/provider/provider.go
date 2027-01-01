@@ -3,8 +3,10 @@ package provider
 
 import (
 	"errors"
+	"fmt"
 	"math"
 	"strconv"
+	"strings"
 
 	"arcana-world/internal/i18n"
 )
@@ -16,12 +18,14 @@ type Option struct {
 }
 
 // Field 描述一个供应商参数；Options 非空时只能从中选择，Secret 字段保存在凭据后端。
+// Optional 为 true 时，显式保存的空字符串不会回填为默认值。
 type Field struct {
-	ID      string
-	Label   i18n.Key
-	Default string
-	Secret  bool
-	Options []Option
+	ID       string
+	Label    i18n.Key
+	Default  string
+	Secret   bool
+	Optional bool
+	Options  []Option
 }
 
 // Provider 将界面描述与轻量校验集中在同一个注册项。
@@ -50,14 +54,23 @@ var chineseVoices = []Option{
 var providers = []Provider{
 	{
 		ID: "edge", Name: i18n.TTSEdge, SettingsTitle: i18n.TTSEdgeSettings,
-		Fields: []Field{{ID: "voice", Label: i18n.OutputVoice, Default: "zh-CN-XiaoxiaoNeural", Options: chineseVoices}},
+		Fields: []Field{
+			{ID: "voice", Label: i18n.OutputVoice, Default: "zh-CN-XiaoxiaoNeural", Options: chineseVoices},
+			{ID: "skip_name_uids", Label: i18n.TTSEdgeSkipNameUIDs, Default: "35488867, 3632315039222220", Optional: true},
+			{ID: "override_voice", Label: i18n.TTSEdgeOverrideVoice, Default: "zh-CN-YunxiNeural", Options: chineseVoices},
+			{ID: "override_voice_uids", Label: i18n.TTSEdgeOverrideVoiceUIDs, Default: "35488867, 3632315039222220", Optional: true},
+		},
 		Validate: func(values map[string]string) error {
-			for _, voice := range chineseVoices {
-				if values["voice"] == voice.ID {
-					return nil
-				}
+			if err := validateEdgeVoice(values["voice"]); err != nil {
+				return err
 			}
-			return errors.New(i18n.T(i18n.OutputVoiceUnsupported))
+			if err := validateEdgeVoice(values["override_voice"]); err != nil {
+				return err
+			}
+			if err := validateEdgeUIDList(values["skip_name_uids"], i18n.TTSEdgeSkipNameUIDs); err != nil {
+				return err
+			}
+			return validateEdgeUIDList(values["override_voice_uids"], i18n.TTSEdgeOverrideVoiceUIDs)
 		},
 	},
 	localProvider("melo", i18n.TTSMelo, i18n.TTSMeloSettings, nil, ""),
@@ -153,6 +166,55 @@ func cloneProvider(provider Provider) Provider {
 	return provider
 }
 
+func validateEdgeVoice(voice string) error {
+	for _, option := range chineseVoices {
+		if voice == option.ID {
+			return nil
+		}
+	}
+	return errors.New(i18n.T(i18n.OutputVoiceUnsupported))
+}
+
+func validateEdgeUIDList(raw string, label i18n.Key) error {
+	if len(raw) > 4096 {
+		return fmt.Errorf(i18n.T(i18n.TTSFieldInvalid), i18n.T(i18n.TTSEdgeName), i18n.T(label))
+	}
+	for _, part := range splitUIDList(raw) {
+		for i := 0; i < len(part); i++ {
+			if part[i] < '0' || part[i] > '9' {
+				return fmt.Errorf(i18n.T(i18n.TTSFieldInvalid), i18n.T(i18n.TTSEdgeName), i18n.T(label))
+			}
+		}
+	}
+	return nil
+}
+
+func splitUIDList(raw string) []string {
+	return strings.FieldsFunc(raw, func(r rune) bool {
+		switch r {
+		case ',', '，', ';', '；', '、', '\n', '\r', '\t', ' ', '\u3000':
+			return true
+		}
+		return false
+	})
+}
+
+// ParseUIDSet 将逗号、分号或空白分隔的 UID 列表解析为查询集合。
+func ParseUIDSet(raw string) map[string]struct{} {
+	parts := splitUIDList(raw)
+	if len(parts) == 0 {
+		return nil
+	}
+	set := make(map[string]struct{}, len(parts))
+	for _, part := range parts {
+		if part != "" {
+			set[part] = struct{}{}
+		}
+	}
+	return set
+}
+
+// ByID 返回指定供应商的描述副本。
 func ByID(id string) (Provider, bool) {
 	provider, ok := byID(id)
 	if !ok {

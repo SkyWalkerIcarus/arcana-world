@@ -146,12 +146,13 @@ impl Form {
             .position(|id| id == &field.value)
             .unwrap();
         let backend = field.id == "backend";
+        let select_id = match field.id.as_str() {
+            "backend" => "backend",
+            "override_voice" => "override_voice",
+            _ => "voice",
+        };
         self.select(
-            (
-                if backend { "backend" } else { "voice" },
-                &field.label,
-                !backend,
-            ),
+            (select_id, &field.label, !backend),
             selected,
             || {
                 field

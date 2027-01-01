@@ -100,6 +100,12 @@ func (s Settings) Values() map[string]string {
 	}
 	if provider, ok := byID(id); ok {
 		for _, field := range provider.Fields {
+			if field.Optional {
+				if _, exists := values[field.ID]; !exists {
+					values[field.ID] = field.Default
+				}
+				continue
+			}
 			if values[field.ID] == "" {
 				values[field.ID] = field.Default
 			}

@@ -75,11 +75,11 @@ func NewVoice(settings provider.Settings, appDir, proxy string) (*Voice, error) 
 }
 
 func (v *Voice) Speak(ctx context.Context, text string) error {
-	_, err := v.run(ctx, text, v.volume, false, nil)
+	_, err := v.run(ctx, text, "", v.volume, false, nil)
 	return err
 }
 
-func (v *Voice) run(ctx context.Context, text string, volume uint32, measure bool, playing func()) (*wire.TtsMeasurement, error) {
+func (v *Voice) run(ctx context.Context, text, voiceOverride string, volume uint32, measure bool, playing func()) (*wire.TtsMeasurement, error) {
 	text, err := validateText(text)
 	if err != nil {
 		return nil, err
@@ -96,7 +96,17 @@ func (v *Voice) run(ctx context.Context, text string, volume uint32, measure boo
 	return v.client.request(ctx, func(ctx context.Context) (*wire.TtsRequest, error) {
 		req := &wire.TtsRequest{Volume: volume}
 		if v.cloud != nil {
-			audio, err := v.cloud.Synthesize(ctx, text)
+			var audio []byte
+			var err error
+			if voiceOverride != "" {
+				if overridden, ok := v.cloud.(voiceOverridingSynthesizer); ok {
+					audio, err = overridden.SynthesizeWithVoice(ctx, text, voiceOverride)
+				} else {
+					audio, err = v.cloud.Synthesize(ctx, text)
+				}
+			} else {
+				audio, err = v.cloud.Synthesize(ctx, text)
+			}
 			if err != nil {
 				return nil, err
 			}

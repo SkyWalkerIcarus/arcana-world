@@ -1,0 +1,43 @@
+name: Build Windows (Custom)
+
+on:
+  push:
+    branches: [custom-tts-uids]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: custom-windows-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-windows-amd64:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+    env:
+      GOOS: windows
+      GOARCH: amd64
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - name: Check Go tests
+        run: CGO_ENABLED=0 go test ./...
+      - uses: ./.github/actions/setup-desktop
+      - name: Build and package Arcana World
+        run: bash scripts/ci-desktop.sh
+      - name: Generate checksums
+        working-directory: dist
+        run: sha256sum -- arcana-world-* > checksums.txt
+      - uses: actions/upload-artifact@v7
+        with:
+          name: desktop-Windows-amd64
+          path: dist/*
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 7

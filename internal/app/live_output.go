@@ -110,6 +110,7 @@ type liveVoice struct {
 	disabled        []string
 	words           domain.Blocklist
 	muted           presentation.BlockMatcher
+	rules           SpeechRules
 	cursor          VoiceCursor
 	applied         outputRevision
 	lastError       string
@@ -378,6 +379,7 @@ func (f *LiveOutput) configureVoice(ctx context.Context, s *store.Store, c *conf
 	f.voice = &liveVoice{
 		manager: manager, identity: identity, proxy: c.Proxy, volume: c.TTS.Volume,
 		disabled: c.TTS.DisabledEvents, words: c.Blocklist, muted: presentation.TTSMatcher(c.Blocklist),
+		rules: NewSpeechRules(c.TTS),
 	}
 	if snap, ok := f.source.current(); ok {
 		previous = errors.Join(previous, f.voice.begin(ctx, f.source, snap))
@@ -432,7 +434,7 @@ func (f *LiveOutput) publishVoice(ctx context.Context, source outputSource, targ
 		return
 	}
 	voice.cursor, voice.applied = cursor, target
-	voice.cursor.Speak(voice.manager, f.templates, entries, voice.disabled, voice.muted,
+	voice.cursor.Speak(voice.manager, f.templates, entries, voice.disabled, voice.muted, voice.rules,
 		func(err error) { report(OutputErrors{Templates: err}) }, func(err error) { report(OutputErrors{Voice: err}) })
 }
 

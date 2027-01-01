@@ -152,6 +152,7 @@ impl Form {
         self.texts.retain(|key, _| *key == TextKey::Font);
         self.selects.remove("backend");
         self.selects.remove("voice");
+        self.selects.remove("override_voice");
     }
 
     pub(super) fn refresh_offsets(&mut self, saved: &api::Overlay) {
