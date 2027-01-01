@@ -372,14 +372,19 @@ func (f *LiveOutput) configureVoice(ctx context.Context, s *store.Store, c *conf
 	if err != nil {
 		return errors.Join(previous, err)
 	}
-	manager, err := tts.New(ctx, tts.Options{Voice: voice})
+	rules := NewSpeechRules(c.TTS)
+	manager, err := tts.New(ctx, tts.Options{
+		Voice:         voice,
+		QueueCapacity: rules.QueueLimit(),
+		DropOldest:    rules.QueueLimit() > 0,
+	})
 	if err != nil {
 		return errors.Join(previous, err, voice.Close())
 	}
 	f.voice = &liveVoice{
 		manager: manager, identity: identity, proxy: c.Proxy, volume: c.TTS.Volume,
 		disabled: c.TTS.DisabledEvents, words: c.Blocklist, muted: presentation.TTSMatcher(c.Blocklist),
-		rules: NewSpeechRules(c.TTS),
+		rules: rules,
 	}
 	if snap, ok := f.source.current(); ok {
 		previous = errors.Join(previous, f.voice.begin(ctx, f.source, snap))

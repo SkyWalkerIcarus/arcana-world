@@ -153,6 +153,8 @@ impl Form {
         self.selects.remove("backend");
         self.selects.remove("voice");
         self.selects.remove("override_voice");
+        self.selects.remove("max_chars_action");
+        self.selects.remove("trigger_only");
     }
 
     pub(super) fn refresh_offsets(&mut self, saved: &api::Overlay) {

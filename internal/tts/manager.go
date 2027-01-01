@@ -30,6 +30,7 @@ type Manager struct {
 	ctx         context.Context
 	voice       *Voice
 	volume      uint32
+	dropOldest  bool
 	queue       []queueItem
 	head, count int
 	state       Snapshot
@@ -53,7 +54,8 @@ func New(ctx context.Context, options Options) (*Manager, error) {
 	}
 	m := &Manager{
 		ctx: ctx, voice: options.Voice, volume: options.Voice.volume,
-		queue: make([]queueItem, capacity), state: Snapshot{Phase: PhaseIdle},
+		dropOldest: options.DropOldest,
+		queue:      make([]queueItem, capacity), state: Snapshot{Phase: PhaseIdle},
 		wake: make(chan struct{}, 1), done: make(chan struct{}),
 	}
 	// AfterFunc 避免额外创建生命周期协程，且绝不在持锁时等待。
@@ -112,11 +114,21 @@ func (m *Manager) EnqueueWithVoice(text, voice string) error {
 	}
 	if m.count == len(m.queue) {
 		m.state.Dropped++
-		// 队列满时可能连续丢弃大量消息；只在累计数达到 2 的幂时记录，避免刷屏。
-		if d := m.state.Dropped; d&(d-1) == 0 {
-			logger.Warn("queue full, dropping text", "reason", "queue_full", "capacity", len(m.queue), "dropped_total", d)
+		if m.dropOldest {
+			// 队满时顶掉排队最久的旧消息，优先朗读最新弹幕。
+			if d := m.state.Dropped; d&(d-1) == 0 {
+				logger.Warn("queue full, dropping oldest text", "reason", "queue_full_drop_oldest", "capacity", len(m.queue), "dropped_total", d)
+			}
+			m.queue[m.head] = queueItem{}
+			m.head = (m.head + 1) % len(m.queue)
+			m.count--
+		} else {
+			// 队列满时可能连续丢弃大量消息；只在累计数达到 2 的幂时记录，避免刷屏。
+			if d := m.state.Dropped; d&(d-1) == 0 {
+				logger.Warn("queue full, dropping text", "reason", "queue_full", "capacity", len(m.queue), "dropped_total", d)
+			}
+			return ErrQueueFull
 		}
-		return ErrQueueFull
 	}
 	m.queue[(m.head+m.count)%len(m.queue)] = queueItem{text: text, voice: voice}
 	m.count++

@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 
+	"arcana-world/internal/domain"
 	"arcana-world/internal/i18n"
 )
 
@@ -59,6 +60,20 @@ var providers = []Provider{
 			{ID: "skip_name_uids", Label: i18n.TTSEdgeSkipNameUIDs, Default: "35488867, 3632315039222220", Optional: true},
 			{ID: "override_voice", Label: i18n.TTSEdgeOverrideVoice, Default: "zh-CN-YunxiNeural", Options: chineseVoices},
 			{ID: "override_voice_uids", Label: i18n.TTSEdgeOverrideVoiceUIDs, Default: "35488867, 3632315039222220", Optional: true},
+			{ID: "max_chars", Label: i18n.TTSEdgeMaxChars, Default: "35"},
+			{ID: "max_chars_action", Label: i18n.TTSEdgeMaxCharsAction, Default: "skip", Options: []Option{
+				{"skip", i18n.TTSEdgeMaxCharsSkip},
+				{"truncate", i18n.TTSEdgeMaxCharsTruncate},
+			}},
+			{ID: "user_cooldown_sec", Label: i18n.TTSEdgeUserCooldown, Default: "20"},
+			{ID: "queue_limit", Label: i18n.TTSEdgeQueueLimit, Default: "3"},
+			{ID: "trigger_only", Label: i18n.TTSEdgeTriggerOnly, Default: "on", Options: []Option{
+				{"on", i18n.TTSEdgeTriggerOn},
+				{"off", i18n.TTSEdgeTriggerOff},
+			}},
+			{ID: "trigger_keywords", Label: i18n.TTSEdgeTriggerKeywords, Default: "?, ？", Optional: true},
+			{ID: "whitelist_uids", Label: i18n.TTSEdgeWhitelistUIDs, Default: "35488867, 3632315039222220", Optional: true},
+			{ID: "blacklist_uids", Label: i18n.TTSEdgeBlacklistUIDs, Default: "", Optional: true},
 		},
 		Validate: func(values map[string]string) error {
 			if err := validateEdgeVoice(values["voice"]); err != nil {
@@ -70,7 +85,31 @@ var providers = []Provider{
 			if err := validateEdgeUIDList(values["skip_name_uids"], i18n.TTSEdgeSkipNameUIDs); err != nil {
 				return err
 			}
-			return validateEdgeUIDList(values["override_voice_uids"], i18n.TTSEdgeOverrideVoiceUIDs)
+			if err := validateEdgeUIDList(values["override_voice_uids"], i18n.TTSEdgeOverrideVoiceUIDs); err != nil {
+				return err
+			}
+			if err := validateEdgeIntRange(values["max_chars"], 0, 500, i18n.TTSEdgeMaxChars); err != nil {
+				return err
+			}
+			if values["max_chars_action"] != "skip" && values["max_chars_action"] != "truncate" {
+				return fmt.Errorf(i18n.T(i18n.TTSFieldInvalid), i18n.T(i18n.TTSEdgeName), i18n.T(i18n.TTSEdgeMaxCharsAction))
+			}
+			if err := validateEdgeIntRange(values["user_cooldown_sec"], 0, 3600, i18n.TTSEdgeUserCooldown); err != nil {
+				return err
+			}
+			if err := validateEdgeIntRange(values["queue_limit"], 1, 20, i18n.TTSEdgeQueueLimit); err != nil {
+				return err
+			}
+			if values["trigger_only"] != "on" && values["trigger_only"] != "off" {
+				return fmt.Errorf(i18n.T(i18n.TTSFieldInvalid), i18n.T(i18n.TTSEdgeName), i18n.T(i18n.TTSEdgeTriggerOnly))
+			}
+			if len(values["trigger_keywords"]) > 4096 {
+				return fmt.Errorf(i18n.T(i18n.TTSFieldInvalid), i18n.T(i18n.TTSEdgeName), i18n.T(i18n.TTSEdgeTriggerKeywords))
+			}
+			if err := validateEdgeUIDList(values["whitelist_uids"], i18n.TTSEdgeWhitelistUIDs); err != nil {
+				return err
+			}
+			return validateEdgeUIDList(values["blacklist_uids"], i18n.TTSEdgeBlacklistUIDs)
 		},
 	},
 	localProvider("melo", i18n.TTSMelo, i18n.TTSMeloSettings, nil, ""),
@@ -212,6 +251,42 @@ func ParseUIDSet(raw string) map[string]struct{} {
 		}
 	}
 	return set
+}
+
+func validateEdgeIntRange(raw string, minVal, maxVal int, label i18n.Key) error {
+	n, err := strconv.Atoi(strings.TrimSpace(raw))
+	if err != nil || n < minVal || n > maxVal {
+		return fmt.Errorf(i18n.T(i18n.TTSFieldInvalid), i18n.T(i18n.TTSEdgeName), i18n.T(label))
+	}
+	return nil
+}
+
+// ParseKeywords 按逗号、分号、顿号或换行拆分触发词，统一大小写与全半角并去重。
+func ParseKeywords(raw string) []string {
+	parts := strings.FieldsFunc(raw, func(r rune) bool {
+		switch r {
+		case ',', '，', ';', '；', '、', '\n', '\r':
+			return true
+		}
+		return false
+	})
+	if len(parts) == 0 {
+		return nil
+	}
+	out := make([]string, 0, len(parts))
+	seen := make(map[string]struct{}, len(parts))
+	for _, part := range parts {
+		word := domain.FoldBlockText(strings.TrimSpace(part))
+		if word == "" {
+			continue
+		}
+		if _, dup := seen[word]; dup {
+			continue
+		}
+		seen[word] = struct{}{}
+		out = append(out, word)
+	}
+	return out
 }
 
 // ByID 返回指定供应商的描述副本。

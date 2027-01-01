@@ -145,14 +145,16 @@ impl Form {
             .iter()
             .position(|id| id == &field.value)
             .unwrap();
-        let backend = field.id == "backend";
         let select_id = match field.id.as_str() {
             "backend" => "backend",
             "override_voice" => "override_voice",
+            "max_chars_action" => "max_chars_action",
+            "trigger_only" => "trigger_only",
             _ => "voice",
         };
+        let searchable = matches!(field.id.as_str(), "voice" | "override_voice");
         self.select(
-            (select_id, &field.label, !backend),
+            (select_id, &field.label, searchable),
             selected,
             || {
                 field

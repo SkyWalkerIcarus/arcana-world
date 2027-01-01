@@ -31,6 +31,7 @@ type voiceOverridingSynthesizer interface {
 }
 type Options struct {
 	QueueCapacity int
+	DropOldest    bool
 	Voice         *Voice
 }
 type Phase string
